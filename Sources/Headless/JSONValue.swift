@@ -1,6 +1,6 @@
 import Foundation
 
-/// A JSON document. The wire type of the inspection protocol.
+/// A JSON document. The wire type of the headless protocol.
 public enum JSONValue: Sendable, Equatable, Hashable {
     case null
     case bool(Bool)

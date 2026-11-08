@@ -1,10 +1,10 @@
-# StoreInspector
+# Headless
 
 Read and drive an app's `@Observable` stores from outside the UI, over stdin/stdout.
-A CLI target links the same stores the app uses (with fake services) and calls `Inspector.runStandardIO()`.
+A CLI target links the same stores the app uses (with fake services) and calls `HeadlessHost.runStandardIO()`.
 A test harness in any language then starts the CLI and runs a flow: get the state, call an operation, check the state.
 
-Stores stay as they are. Inspection is an adapter over each store's public properties and methods. It does not turn stores into reducers.
+Stores stay as they are. The headless side is an adapter over each store's public properties and methods. It does not turn stores into reducers.
 
 Swift 6, iOS 17 / macOS 14, no dependencies.
 
@@ -25,12 +25,12 @@ Success: `{"id":1,"ok":true,"result":...}`. Failure: `{"id":1,"ok":false,"error"
 ## Adapter example
 
 ```swift
-import StoreInspector
+import Headless
 
-extension HomeStore: InspectableStore {
-    public var inspectionName: String { "home" }
+extension HomeStore: HeadlessStore {
+    public var headlessName: String { "home" }
 
-    public func inspectState() -> JSONValue {
+    public func headlessState() -> JSONValue {
         ["balance": .number(Double(balance)),
          "habits": (try? JSONValue(encoding: habits)) ?? [],
          "errorMessage": errorMessage.map(JSONValue.string) ?? .null]
@@ -38,12 +38,12 @@ extension HomeStore: InspectableStore {
 
     struct AchieveArgs: Decodable { let habitId: String }
 
-    public var operations: [InspectionOperation] {
-        [InspectionOperation("load") { await self.load() },
-         InspectionOperation("achieve", args: AchieveArgs.self,
+    public var operations: [HeadlessOperation] {
+        [HeadlessOperation("load") { await self.load() },
+         HeadlessOperation("achieve", args: AchieveArgs.self,
              input: JSONSchema.object(["habitId": JSONSchema.string], required: ["habitId"])) { args in
              guard let habit = self.habits.first(where: { $0.uuid == args.habitId }) else {
-                 throw InspectionError.badArgs("no habit \(args.habitId)")
+                 throw HeadlessError.badArgs("no habit \(args.habitId)")
              }
              await self.achieve(habit)
          }]
@@ -54,8 +54,8 @@ extension HomeStore: InspectableStore {
 CLI entry point:
 
 ```swift
-let inspector = Inspector(stores: { [root.home, root.rewards] })
-try await inspector.runStandardIO()
+let host = HeadlessHost(stores: { [root.home, root.rewards] })
+try await host.runStandardIO()
 ```
 
-`Inspector.handle(line:)` answers one request line without I/O, for unit tests.
+`HeadlessHost.handle(line:)` answers one request line without I/O, for unit tests.

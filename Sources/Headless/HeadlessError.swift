@@ -2,7 +2,7 @@
 ///
 /// Operations may throw it to choose the code (e.g. `.badArgs("no habit with id x")`).
 /// Any other error thrown by an operation is reported as `op_failed`.
-public struct InspectionError: Error, Sendable, Equatable {
+public struct HeadlessError: Error, Sendable, Equatable {
     public enum Code: String, Sendable, CaseIterable {
         case badRequest = "bad_request"
         case unknownStore = "unknown_store"

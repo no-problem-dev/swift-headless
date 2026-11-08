@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 import Testing
-@testable import StoreInspector
+@testable import Headless
 
 // MARK: - A fake store, shaped like an app store plus its adapter
 
@@ -30,50 +30,50 @@ final class CounterStore {
     func fail() async throws { throw Boom() }
 }
 
-extension CounterStore: InspectableStore {
-    var inspectionName: String { "counter" }
+extension CounterStore: HeadlessStore {
+    var headlessName: String { "counter" }
 
-    func inspectState() -> JSONValue {
+    func headlessState() -> JSONValue {
         ["count": .number(Double(count)), "label": label.map(JSONValue.string) ?? .null, "history": try! JSONValue(encoding: history)]
     }
 
     struct AddArgs: Decodable { let amount: Int }
     struct RenameArgs: Decodable { let label: String? }
 
-    var operations: [InspectionOperation] {
+    var operations: [HeadlessOperation] {
         [
-            InspectionOperation("increment") { self.increment() },
-            InspectionOperation(
+            HeadlessOperation("increment") { self.increment() },
+            HeadlessOperation(
                 "add", args: AddArgs.self,
                 input: JSONSchema.object(["amount": JSONSchema.integer], required: ["amount"])
             ) { await self.add($0.amount) },
-            InspectionOperation(
+            HeadlessOperation(
                 "rename", args: RenameArgs.self,
                 input: JSONSchema.object(["label": JSONSchema.string])
             ) { self.rename($0.label) },
-            InspectionOperation("fail") { try await self.fail() },
-            InspectionOperation(name: "reject", input: JSONSchema.object([:])) { _ in
-                throw InspectionError.badArgs("no such thing")
+            HeadlessOperation("fail") { try await self.fail() },
+            HeadlessOperation(name: "reject", input: JSONSchema.object([:])) { _ in
+                throw HeadlessError.badArgs("no such thing")
             },
         ]
     }
 }
 
 @MainActor
-final class EmptyStore: InspectableStore {
-    let inspectionName = "empty"
-    func inspectState() -> JSONValue { [:] }
-    var operations: [InspectionOperation] { [] }
+final class EmptyStore: HeadlessStore {
+    let headlessName = "empty"
+    func headlessState() -> JSONValue { [:] }
+    var operations: [HeadlessOperation] { [] }
 }
 
 @MainActor
-func makeInspector(_ stores: [any InspectableStore]) -> Inspector {
-    Inspector(stores: { stores })
+func makeHost(_ stores: [any HeadlessStore]) -> HeadlessHost {
+    HeadlessHost(stores: { stores })
 }
 
 @MainActor
-func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
-    try JSONValue(parsing: await inspector.handle(line: line).line)
+func send(_ host: HeadlessHost, _ line: String) async throws -> JSONValue {
+    try JSONValue(parsing: await host.handle(line: line).line)
 }
 
 // MARK: - Commands
@@ -81,8 +81,8 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
 @MainActor
 @Suite struct CommandTests {
     @Test func lsListsStoresWithStateAndOperations() async throws {
-        let inspector = makeInspector([CounterStore(), EmptyStore()])
-        let reply = await inspector.handle(line: #"{"id":1,"cmd":"ls"}"#)
+        let host = makeHost([CounterStore(), EmptyStore()])
+        let reply = await host.handle(line: #"{"id":1,"cmd":"ls"}"#)
         #expect(reply.line == #"{"id":1,"ok":true,"result":{"protocol":1,"stores":[{"name":"counter","operations":[{"input":{"properties":{},"type":"object"},"name":"increment"},{"input":{"properties":{"amount":{"type":"integer"}},"required":["amount"],"type":"object"},"name":"add"},{"input":{"properties":{"label":{"type":"string"}},"type":"object"},"name":"rename"},{"input":{"properties":{},"type":"object"},"name":"fail"},{"input":{"properties":{},"type":"object"},"name":"reject"}],"state":{"count":0,"history":[],"label":null}},{"name":"empty","operations":[],"state":{}}]}}"#)
         #expect(!reply.isQuit)
     }
@@ -90,13 +90,13 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
     @Test func getReturnsNameAndState() async throws {
         let store = CounterStore()
         store.increment()
-        let reply = await makeInspector([store]).handle(line: #"{"id":2,"cmd":"get","store":"counter"}"#)
+        let reply = await makeHost([store]).handle(line: #"{"id":2,"cmd":"get","store":"counter"}"#)
         #expect(reply.line == #"{"id":2,"ok":true,"result":{"name":"counter","state":{"count":1,"history":[],"label":null}}}"#)
     }
 
     @Test func doAwaitsAsyncOperationThenReturnsStateAfter() async throws {
         let store = CounterStore()
-        let response = try await send(makeInspector([store]), #"{"id":3,"cmd":"do","store":"counter","op":"add","args":{"amount":5}}"#)
+        let response = try await send(makeHost([store]), #"{"id":3,"cmd":"do","store":"counter","op":"add","args":{"amount":5}}"#)
         #expect(response["ok"] == true)
         #expect(response["result"]?["name"] == "counter")
         #expect(response["result"]?["state"]?["count"] == 5)
@@ -106,35 +106,35 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
 
     @Test func doWithoutArgsUsesEmptyObject() async throws {
         let store = CounterStore()
-        let response = try await send(makeInspector([store]), #"{"id":4,"cmd":"do","store":"counter","op":"increment"}"#)
+        let response = try await send(makeHost([store]), #"{"id":4,"cmd":"do","store":"counter","op":"increment"}"#)
         #expect(response["result"]?["state"]?["count"] == 1)
     }
 
     @Test func doAcceptsOptionalFieldsAbsent() async throws {
-        let response = try await send(makeInspector([CounterStore()]), #"{"id":5,"cmd":"do","store":"counter","op":"rename","args":{}}"#)
+        let response = try await send(makeHost([CounterStore()]), #"{"id":5,"cmd":"do","store":"counter","op":"rename","args":{}}"#)
         #expect(response["ok"] == true)
         #expect(response["result"]?["state"]?["label"] == .null)
     }
 
     @Test func quitRepliesAndStops() async throws {
-        let reply = await makeInspector([]).handle(line: #"{"id":6,"cmd":"quit"}"#)
+        let reply = await makeHost([]).handle(line: #"{"id":6,"cmd":"quit"}"#)
         #expect(reply.line == #"{"id":6,"ok":true,"result":{}}"#)
         #expect(reply.isQuit)
     }
 
     @Test func storeSetIsReadOnEveryRequest() async throws {
-        final class Registry { var stores: [any InspectableStore] = [] }
+        final class Registry { var stores: [any HeadlessStore] = [] }
         let registry = Registry()
-        let inspector = Inspector(stores: { registry.stores })
-        #expect(try await send(inspector, #"{"id":1,"cmd":"get","store":"empty"}"#)["ok"] == false)
+        let host = HeadlessHost(stores: { registry.stores })
+        #expect(try await send(host, #"{"id":1,"cmd":"get","store":"empty"}"#)["ok"] == false)
         registry.stores = [EmptyStore()]
-        #expect(try await send(inspector, #"{"id":2,"cmd":"get","store":"empty"}"#)["ok"] == true)
+        #expect(try await send(host, #"{"id":2,"cmd":"get","store":"empty"}"#)["ok"] == true)
     }
 
     @Test func idIsEchoedVerbatim() async throws {
-        let inspector = makeInspector([])
-        #expect(try await send(inspector, #"{"id":"abc","cmd":"ls"}"#)["id"] == "abc")
-        #expect(try await send(inspector, #"{"cmd":"ls"}"#)["id"] == .null)
+        let host = makeHost([])
+        #expect(try await send(host, #"{"id":"abc","cmd":"ls"}"#)["id"] == "abc")
+        #expect(try await send(host, #"{"cmd":"ls"}"#)["id"] == .null)
     }
 }
 
@@ -142,8 +142,8 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
 
 @MainActor
 @Suite struct ErrorTests {
-    func expectError(_ line: String, _ code: InspectionError.Code, id: JSONValue = 9) async throws -> String {
-        let response = try await send(makeInspector([CounterStore()]), line)
+    func expectError(_ line: String, _ code: HeadlessError.Code, id: JSONValue = 9) async throws -> String {
+        let response = try await send(makeHost([CounterStore()]), line)
         #expect(response["ok"] == false)
         #expect(response["id"] == id)
         #expect(response["result"] == nil)
@@ -193,7 +193,7 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
     }
 
     @Test func errorLineIsSortedAndCompact() async throws {
-        let reply = await makeInspector([]).handle(line: #"{"id":9,"cmd":"get","store":"x"}"#)
+        let reply = await makeHost([]).handle(line: #"{"id":9,"cmd":"get","store":"x"}"#)
         #expect(reply.line == #"{"error":{"code":"unknown_store","message":"no store named x"},"id":9,"ok":false}"#)
     }
 }
@@ -212,7 +212,7 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
     @Test func readyFirstThenOneResponsePerRequestUntilQuit() async throws {
         var output: [String] = []
         let store = CounterStore()
-        try await makeInspector([store]).run(
+        try await makeHost([store]).run(
             input: lines([
                 #"{"id":1,"cmd":"do","store":"counter","op":"add","args":{"amount":2}}"#,
                 "",
@@ -230,14 +230,14 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
 
     @Test func stopsAtEndOfInput() async throws {
         var output: [String] = []
-        try await makeInspector([]).run(input: lines([#"{"id":1,"cmd":"ls"}"#]), output: { output.append($0) })
-        #expect(output == [Inspector.readyLine, #"{"id":1,"ok":true,"result":{"protocol":1,"stores":[]}}"#])
+        try await makeHost([]).run(input: lines([#"{"id":1,"cmd":"ls"}"#]), output: { output.append($0) })
+        #expect(output == [HeadlessHost.readyLine, #"{"id":1,"ok":true,"result":{"protocol":1,"stores":[]}}"#])
     }
 
     @Test func requestsAreHandledInOrder() async throws {
         var output: [String] = []
         let requests = (1...5).map { #"{"id":\#($0),"cmd":"do","store":"counter","op":"add","args":{"amount":\#($0)}}"# }
-        try await makeInspector([CounterStore()]).run(input: lines(requests), output: { output.append($0) })
+        try await makeHost([CounterStore()]).run(input: lines(requests), output: { output.append($0) })
         let ids = try output.dropFirst().map { try JSONValue(parsing: $0)["id"]?.intValue }
         #expect(ids == [1, 2, 3, 4, 5])
         #expect(try JSONValue(parsing: output.last!)["result"]?["state"]?["history"] == [1, 2, 3, 4, 5])
@@ -249,8 +249,8 @@ func send(_ inspector: Inspector, _ line: String) async throws -> JSONValue {
 @Suite struct JSONValueTests {
     @Test func sameStateSameBytes() async throws {
         let line = #"{"id":1,"cmd":"get","store":"counter"}"#
-        let first = await makeInspector([CounterStore()]).handle(line: line).line
-        let second = await makeInspector([CounterStore()]).handle(line: line).line
+        let first = await makeHost([CounterStore()]).handle(line: line).line
+        let second = await makeHost([CounterStore()]).handle(line: line).line
         #expect(first == second)
     }
 

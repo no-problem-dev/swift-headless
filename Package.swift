@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "swift-store-inspector",
+    name: "swift-headless",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
-        .library(name: "StoreInspector", targets: ["StoreInspector"]),
+        .library(name: "Headless", targets: ["Headless"]),
     ],
     targets: [
-        .target(name: "StoreInspector"),
-        .testTarget(name: "StoreInspectorTests", dependencies: ["StoreInspector"]),
+        .target(name: "Headless"),
+        .testTarget(name: "HeadlessTests", dependencies: ["Headless"]),
     ],
     swiftLanguageModes: [.v6]
 )

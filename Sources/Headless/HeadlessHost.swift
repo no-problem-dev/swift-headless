@@ -1,11 +1,11 @@
 import Foundation
 
-/// Serves the inspection protocol (NDJSON: one request line in, one response line out).
+/// Serves the headless protocol (NDJSON: one request line in, one response line out).
 ///
 /// Requests: `ls`, `get` (store), `do` (store, op, args), `quit`. Every response echoes the
 /// request `id`. `do` awaits the operation, then answers with the store's state afterwards.
 @MainActor
-public final class Inspector {
+public final class HeadlessHost {
     public nonisolated static let protocolVersion = 1
     /// Printed once before any response.
     public nonisolated static let readyLine = #"{"ready":true,"protocol":1}"#
@@ -18,11 +18,11 @@ public final class Inspector {
         public let isQuit: Bool
     }
 
-    private let stores: @MainActor () -> [any InspectableStore]
+    private let stores: @MainActor () -> [any HeadlessStore]
 
     /// - Parameter stores: Read on every request, so the set may change (e.g. after sign-in).
     ///   When two stores share a name, the first one answers `get` and `do`.
-    public init(stores: @escaping @MainActor () -> [any InspectableStore]) {
+    public init(stores: @escaping @MainActor () -> [any HeadlessStore]) {
         self.stores = stores
     }
 
@@ -55,10 +55,10 @@ public final class Inspector {
             case "quit":
                 return Reply(line: success(id: id, result: .object([:])), isQuit: true)
             default:
-                throw InspectionError.badRequest("unknown cmd \(cmd)")
+                throw HeadlessError.badRequest("unknown cmd \(cmd)")
             }
         } catch {
-            return reply(id: id, failure: error as? InspectionError ?? .opFailed(Self.describe(error)))
+            return reply(id: id, failure: error as? HeadlessError ?? .opFailed(Self.describe(error)))
         }
     }
 
@@ -94,38 +94,38 @@ public final class Inspector {
     private func list() -> JSONValue {
         let entries: [JSONValue] = stores().map { store in
             [
-                "name": .string(store.inspectionName),
-                "state": store.inspectState(),
+                "name": .string(store.headlessName),
+                "state": store.headlessState(),
                 "operations": .array(store.operations.map { ["name": .string($0.name), "input": $0.input] }),
             ]
         }
         return ["protocol": .number(Double(Self.protocolVersion)), "stores": .array(entries)]
     }
 
-    private func snapshot(of store: any InspectableStore) -> JSONValue {
-        ["name": .string(store.inspectionName), "state": store.inspectState()]
+    private func snapshot(of store: any HeadlessStore) -> JSONValue {
+        ["name": .string(store.headlessName), "state": store.headlessState()]
     }
 
-    private func findStore(_ request: JSONValue) throws -> any InspectableStore {
+    private func findStore(_ request: JSONValue) throws -> any HeadlessStore {
         guard let name = request["store"]?.stringValue else {
-            throw InspectionError.badRequest("missing store")
+            throw HeadlessError.badRequest("missing store")
         }
-        guard let store = stores().first(where: { $0.inspectionName == name }) else {
-            throw InspectionError.unknownStore("no store named \(name)")
+        guard let store = stores().first(where: { $0.headlessName == name }) else {
+            throw HeadlessError.unknownStore("no store named \(name)")
         }
         return store
     }
 
-    private func perform(_ request: JSONValue, on store: any InspectableStore) async throws {
+    private func perform(_ request: JSONValue, on store: any HeadlessStore) async throws {
         guard let name = request["op"]?.stringValue else {
-            throw InspectionError.badRequest("missing op")
+            throw HeadlessError.badRequest("missing op")
         }
         guard let operation = store.operations.first(where: { $0.name == name }) else {
-            throw InspectionError.unknownOp("\(store.inspectionName) has no op \(name)")
+            throw HeadlessError.unknownOp("\(store.headlessName) has no op \(name)")
         }
         let args = request["args"] ?? .object([:])
         guard case .object = args else {
-            throw InspectionError.badArgs("args must be a JSON object")
+            throw HeadlessError.badArgs("args must be a JSON object")
         }
         try await operation.perform(args)
     }
@@ -136,7 +136,7 @@ public final class Inspector {
         Reply(line: success(id: id, result: result), isQuit: false)
     }
 
-    private func reply(id: JSONValue, failure: InspectionError) -> Reply {
+    private func reply(id: JSONValue, failure: HeadlessError) -> Reply {
         let body: JSONValue = [
             "id": id,
             "ok": false,

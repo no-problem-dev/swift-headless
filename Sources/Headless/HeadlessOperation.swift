@@ -1,7 +1,7 @@
 import Foundation
 
 /// One callable operation of a store: a name, a JSON Schema for its `args`, and the work.
-public struct InspectionOperation: Sendable {
+public struct HeadlessOperation: Sendable {
     public let name: String
     /// JSON Schema of `args`. Published by `ls`; not enforced (decoding is the check).
     public let input: JSONValue
@@ -30,7 +30,7 @@ public struct InspectionOperation: Sendable {
             do {
                 decoded = try json.decode(Args.self)
             } catch {
-                throw InspectionError.badArgs(Self.describe(error))
+                throw HeadlessError.badArgs(Self.describe(error))
             }
             try await perform(decoded)
         }
