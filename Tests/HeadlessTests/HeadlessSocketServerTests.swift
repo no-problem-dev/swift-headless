@@ -1,3 +1,4 @@
+#if canImport(Network)
 import Foundation
 import Network
 import Testing
@@ -126,3 +127,4 @@ func startServer() async throws -> (HeadlessSocketServer, CounterStore, UInt16) 
         await #expect(throws: HeadlessSocketServer.StartError.self) { try await server.start() }
     }
 }
+#endif
