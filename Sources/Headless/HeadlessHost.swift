@@ -84,8 +84,17 @@ public final class HeadlessHost {
     /// Write logs to stderr: stdout carries responses only.
     public nonisolated func runStandardIO() async throws {
         let stdout = FileHandle.standardOutput
-        try await run(input: FileHandle.standardInput.bytes.lines) { line in
+        try await run(input: Self.standardInputLines()) { line in
             stdout.write(Data((line + "\n").utf8))
+        }
+    }
+
+    private nonisolated static func standardInputLines() -> AsyncStream<String> {
+        AsyncStream { continuation in
+            Thread.detachNewThread {
+                while let line = readLine() { continuation.yield(line) }
+                continuation.finish()
+            }
         }
     }
 
