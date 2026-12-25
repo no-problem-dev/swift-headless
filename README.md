@@ -6,7 +6,7 @@ A test harness in any language then starts the CLI and runs a flow: get the stat
 
 Stores stay as they are. The headless side is an adapter over each store's public properties and methods. It does not turn stores into reducers.
 
-Swift 6, iOS 17 / macOS 14, no dependencies.
+Swift 6, iOS 17 / macOS 14, no dependencies. It also builds on Linux, without `HeadlessSocketServer` (that part needs Apple's `Network` framework).
 
 ## Protocol (version 1)
 
